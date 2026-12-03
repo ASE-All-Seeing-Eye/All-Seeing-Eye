@@ -114,8 +114,9 @@ DEFAULT_COMMANDS = (
 
 NXOS_DEFAULT_COMMANDS = (
     "show version",
-    "show interface",
-    "show interface switchport",
+    "show interface status",
+    "show ip interface brief vrf all",
+    "show interface mac-address",
     "show cdp neighbors detail",
     "show lldp neighbors detail",
     "show running-config",
@@ -145,6 +146,8 @@ SLOW_READ_TIMEOUT = 300
 REJECTED = re.compile(r"^\s*% ?(Invalid|Incomplete|Ambiguous)|^Command fail|command parse error|^Unknown action",
                       re.MULTILINE | re.IGNORECASE)
 
+OPTIONAL_COMMANDS = ("show cdp neighbors detail", "show lldp neighbors detail", "diagnose lldprx neighbor details")
+NOT_ENABLED = re.compile(r"\A\s*(\^\s*)?%\s*(Invalid|\w+ is not enabled)", re.IGNORECASE)
 
 def vendor_of(device_type: str) -> str:
     device_type = device_type.lower()
@@ -240,7 +243,10 @@ class ConfigCollector:
                             read_timeout = SLOW_READ_TIMEOUT if cmd in SLOW_COMMANDS else self.read_timeout
                             output = conn.send_command(cmd, **{**kwargs, "read_timeout": read_timeout})
                             rejected = REJECTED.search(output or "")
-                            if rejected:
+                            if cmd in OPTIONAL_COMMANDS and NOT_ENABLED.search(output or ""):
+                                result.outputs[cmd] = RawConfig(host=device.host)
+                                self._audit(label, cmd, "NOT_ENABLED")
+                            elif rejected:
                                 line = output[rejected.start():].strip().splitlines()[0]
                                 result.outputs[cmd] = RawConfig(host=device.host, config=output,
                                                                 error=f"Vom Gerät abgelehnt: {line}")
@@ -254,6 +260,10 @@ class ConfigCollector:
                                 host=device.host,
                                 error=msg.splitlines()[0] if msg else type(e).__name__)
                             self._audit(label, cmd, "ERROR")
+                            try:
+                                conn.read_until_prompt(read_timeout=SLOW_READ_TIMEOUT)
+                            except Exception:
+                                conn.clear_buffer()
             except SSHAuthenticationError:
                 result.error = "Authentifizierung fehlgeschlagen"
                 self._audit(label, "-", "AUTH_FAILED")

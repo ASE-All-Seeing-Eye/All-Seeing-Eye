@@ -33,8 +33,9 @@ CISCO_COMMANDS = [
 ]
 NXOS_COMMANDS = [
     "show version",
-    "show interface",
-    "show interface switchport",
+    "show interface status",
+    "show ip interface brief vrf all",
+    "show interface mac-address",
     "show cdp neighbors detail",
     "show lldp neighbors detail",
     "show running-config",
@@ -83,7 +84,7 @@ def main() -> None:
         job = repo.create_job(target="GNS3-Lab")
 
         targets = [to_target(d, credentials[vendor_key(d.vendor)]) for d in devices.values()]
-        collector = ConfigCollector(max_workers=1, settings=ConnectionSettings(retries=1, retry_delay=2))
+        collector = ConfigCollector(max_workers=5, settings=ConnectionSettings(retries=1, retry_delay=2))
         results = collector.collect_many(targets, COMMANDS)
 
         print()

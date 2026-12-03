@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/jobqueue", tags=["Job-Queue"])
 
 lauf = {"job_id": None, "schritt": None}
 sperre = threading.Lock()
+analyse_sperre = threading.Lock()
 LAB_GERAETE = [
     ("FGT-01", "fortinet", "10.50.20.1"),
     ("N9K-01", "cisco", "10.50.10.11"),
@@ -49,7 +50,7 @@ def job_starten(anfrage: StartAnfrage):
 
 @router.get("/status")
 def job_status():
-    return {"laeuft": lauf["job_id"] is not None, "job_id": lauf["job_id"], "schritt": lauf["schritt"]}
+    return {"laeuft": lauf["job_id"] is not None, "job_id": lauf["job_id"], "schritt": lauf["schritt"], "analyse_laeuft": analyse_sperre.locked()}
 
 
 def ablauf(job_id: int, ziel: str | None) -> None:
@@ -74,16 +75,9 @@ def ablauf(job_id: int, ziel: str | None) -> None:
                 probleme.append(f"Parser Collection {collection_id}: {e}")
         resolve_connections()
 
-        lauf["schritt"] = "Sicherheitsanalyse läuft"
-        for collection_id in collection_ids:
-            try:
-                analyze_collection(collection_id)
-            except Exception as e:
-                logger.exception("Analyse: Collection %s fehlgeschlagen", collection_id)
-                probleme.append(f"Analyse Collection {collection_id}: {e}")
-
         status = Status.PARTIAL if probleme else Status.OK
         repository.set_job_status(job_id, status, "; ".join(probleme) or None)
+        threading.Thread(target=analysieren, args=(collection_ids,), daemon=True).start()
     except (Exception, SystemExit) as e:
         logger.exception("Job %s abgebrochen", job_id)
         repository.set_job_status(job_id, Status.FAILED, str(e) or type(e).__name__)
@@ -92,10 +86,18 @@ def ablauf(job_id: int, ziel: str | None) -> None:
         lauf["schritt"] = None
         sperre.release()
 
+def analysieren(collection_ids: list[int]) -> None:
+    with analyse_sperre:
+        for collection_id in collection_ids:
+            try:
+                analyze_collection(collection_id)
+            except Exception:
+                logger.exception("Analyse: Collection %s fehlgeschlagen", collection_id)
 
 def sammeln(job_id: int) -> tuple[list[int], list[str]]:
     for name, hersteller, ip in LAB_GERAETE:
-        repository.create_or_update_device(management_ip=ip, hostname=name, vendor=hersteller)    
+        os_type = "nxos" if name.startswith("N9K") else None
+        repository.create_or_update_device(management_ip=ip, hostname=name, vendor=hersteller, os_type=os_type)    
     credentials = load_credentials()
     with SessionFactory() as session:
         repo = CollectionRepository(session)
@@ -106,7 +108,7 @@ def sammeln(job_id: int) -> tuple[list[int], list[str]]:
             raise ValueError("Keine Geräte in der Datenbank")
 
         ziele = [to_target(d, credentials[vendor_key(d.vendor)]) for d in geraete.values()]
-        collector = ConfigCollector(max_workers=1, settings=ConnectionSettings(retries=1, retry_delay=2))
+        collector = ConfigCollector(max_workers=5, settings=ConnectionSettings(retries=1, retry_delay=2))
         ergebnisse = collector.collect_many(ziele, COMMANDS)
 
         collections = [repo.save_result(job, geraete[e.host], e) for e in ergebnisse]
