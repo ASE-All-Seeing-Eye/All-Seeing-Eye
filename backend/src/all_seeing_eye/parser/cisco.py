@@ -4,7 +4,7 @@ from genie.utils.config import Config
 
 from all_seeing_eye.parser.base import Parser
 from all_seeing_eye.parser.models import ParsedDevice, ParsedInterface, ParsedNeighbor
-from all_seeing_eye.parser.normalize import normalize_interface_name, normalize_hostname, normalize_mac
+from all_seeing_eye.parser.normalize import normalize_interface_name, normalize_hostname, normalize_mac, normalize_switchport_mode
 from all_seeing_eye.constants import OSType
 
 REQUIRED_DEVICE_FIELDS = {"hostname", "model", "os_version"}
@@ -47,7 +47,11 @@ class CiscoParser(Parser):
 
     def parse_interfaces(self, commands: dict[str, str]) -> tuple[list[ParsedInterface], list[str]]:
         errors: list[str] = []
-        parsed = self._parse(commands, "show interfaces", errors)
+        if self.os_type == OSType.NXOS:
+            show_interfaces, show_switchport = "show interface", "show interface switchport"
+        else:
+            show_interfaces, show_switchport = "show interfaces", "show interfaces switchport"
+        parsed = self._parse(commands, show_interfaces, errors)
         interfaces: dict[str, ParsedInterface] = {}
         for name, data in (parsed or {}).items():
             name = normalize_interface_name(name)
@@ -58,13 +62,14 @@ class CiscoParser(Parser):
                 mac_address=normalize_mac(data.get("mac_address")),
                 status=data.get("oper_status"),
             )
-        output = commands.get("show interfaces switchport")
-        switchport = self.parse_command("show interfaces switchport", output) if output else None
+        output = commands.get(show_switchport)
+        switchport = self.parse_command(show_switchport, output) if output else None
         for name, data in (switchport or {}).items():
             interface = interfaces.get(normalize_interface_name(name))
             if interface is None or not data.get("switchport_enable"):
                 continue
-            interface.mode = data.get("operational_mode")
+            mode = data.get("operational_mode") or data.get("switchport_mode")
+            interface.mode = normalize_switchport_mode(mode)
             if interface.mode == "access" and data.get("access_vlan"):
                 interface.vlan = int(data["access_vlan"])
 

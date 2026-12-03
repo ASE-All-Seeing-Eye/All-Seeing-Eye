@@ -45,6 +45,16 @@ def normalize_mac(mac: str | None) -> str | None:
         return None
     return ":".join(digits[i:i + 2] for i in range(0, 12, 2))
 
+def normalize_switchport_mode(mode: str | None) -> str | None:
+    if not mode:
+        return None
+    mode = mode.lower()
+    if "access" in mode:
+        return "access"
+    if "trunk" in mode:
+        return "trunk"
+    return mode
+
 def to_prefix(ip_address: str, mask: str) -> str:
     return str(ipaddress.ip_interface(f"{ip_address}/{mask}"))
 
