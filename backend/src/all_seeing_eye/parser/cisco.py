@@ -1,13 +1,16 @@
+import re
 from genie.conf.base import Device
 from genie.metaparser.util.exceptions import SchemaEmptyParserError
 from genie.utils.config import Config
 
 from all_seeing_eye.parser.base import Parser
 from all_seeing_eye.parser.models import ParsedDevice, ParsedInterface, ParsedNeighbor
-from all_seeing_eye.parser.normalize import normalize_interface_name, normalize_hostname, normalize_mac, normalize_switchport_mode
+from all_seeing_eye.parser.normalize import normalize_interface_name, normalize_hostname, normalize_mac, normalize_switchport_mode, normalize_status
 from all_seeing_eye.constants import OSType
 
 REQUIRED_DEVICE_FIELDS = {"hostname", "model", "os_version"}
+MAC = r"[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}"
+NXOS_MAC_LINE = re.compile(rf"^(\S+)\s+({MAC})\s+({MAC})\s*$", re.IGNORECASE | re.MULTILINE)
 
 class CiscoParser(Parser):
     def __init__(self, os_type: str):
@@ -46,11 +49,10 @@ class CiscoParser(Parser):
         return device, errors
 
     def parse_interfaces(self, commands: dict[str, str]) -> tuple[list[ParsedInterface], list[str]]:
-        errors: list[str] = []
         if self.os_type == OSType.NXOS:
-            show_interfaces, show_switchport = "show interface", "show interface switchport"
-        else:
-            show_interfaces, show_switchport = "show interfaces", "show interfaces switchport"
+            return self._parse_nxos_interfaces(commands)
+        errors: list[str] = []
+        show_interfaces, show_switchport = "show interfaces", "show interfaces switchport"
         parsed = self._parse(commands, show_interfaces, errors)
         interfaces: dict[str, ParsedInterface] = {}
         for name, data in (parsed or {}).items():
@@ -60,7 +62,7 @@ class CiscoParser(Parser):
                 description=data.get("description"),
                 ip_address=next(iter(data.get("ipv4", {})), None),
                 mac_address=normalize_mac(data.get("mac_address")),
-                status=data.get("oper_status"),
+                status=normalize_status(data.get("oper_status"), data.get("enabled") is False),
             )
         output = commands.get(show_switchport)
         switchport = self.parse_command(show_switchport, output) if output else None
@@ -78,7 +80,43 @@ class CiscoParser(Parser):
                 interface.mode = "routed"
         return list(interfaces.values()), errors
 
-    def parse_neighbors(self, commands: dict[str, str]) -> tuple[list[ParsedNeighbor], list[str]]: 
+    def _parse_nxos_macs(self, output: str | None) -> dict[str, str | None]:
+        macs: dict[str, str | None] = {}
+        if not output:
+            return macs
+
+        for match in NXOS_MAC_LINE.finditer(output):
+            name = normalize_interface_name(match.group(1))
+            macs[name] = normalize_mac(match.group(2))
+
+        return macs
+
+    def _parse_nxos_interfaces(self, commands: dict[str, str]) -> tuple[list[ParsedInterface], list[str]]:
+        errors: list[str] = []
+        status = self._parse(commands, "show interface status", errors) or {}
+        brief = self._parse(commands, "show ip interface brief vrf all", errors) or {}
+        macs = self._parse_nxos_macs(commands.get("show interface mac-address"))
+        interfaces: dict[str, ParsedInterface] = {}
+        for name, data in status.get("interfaces", {}).items():
+            name = normalize_interface_name(name)
+            description = data.get("name")
+            if description == "--":
+                description = None
+            interface = ParsedInterface(name=name, description=description, status=normalize_status(data.get("status")), mac_address=macs.get(name))
+            vlan = (data.get("vlan") or "").lower()
+            if vlan in ("trunk", "routed"):
+                interface.mode = vlan
+            elif vlan.isdigit():
+                interface.mode, interface.vlan = "access", int(vlan)
+            interfaces[name] = interface
+        for name, data in brief.get("interface", {}).items():
+            name = normalize_interface_name(name)
+            interface = interfaces.setdefault(name, ParsedInterface(name=name, mac_address=macs.get(name)))
+            interface.ip_address = data.get("ip_address")
+            interface.mode = interface.mode or "routed"
+        return list(interfaces.values()), errors
+
+    def parse_neighbors(self, commands: dict[str, str]) -> tuple[list[ParsedNeighbor], list[str]]:
         errors: list[str] = []
         neighbors: list[ParsedNeighbor] = []
         output = commands.get("show cdp neighbors detail")

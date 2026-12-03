@@ -61,6 +61,20 @@ def to_prefix(ip_address: str, mask: str) -> str:
 def same_interface(a: str, b: str) -> bool:
     return normalize_interface_name(a).lower() == normalize_interface_name(b).lower()
 
+def normalize_status(status: str | None, admin_down: bool = False) -> str | None:
+    if admin_down:
+        return "administratively down"
+    if not status:
+        return None
+    status = status.strip().lower()
+    if status in ("up", "connected"):
+        return "up"
+    if status.startswith(("disabled", "administratively")):
+        return "administratively down"
+    if status.startswith(("down", "notconn", "sfpabsent", "xcvrabsen")):
+        return "down"
+    return status
+
 def detect_os_type(show_version: str | None) -> OSType | None:
     if not show_version:
         return None
