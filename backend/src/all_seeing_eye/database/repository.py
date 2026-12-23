@@ -14,8 +14,17 @@ def create_job(target: str) -> int:
 
 def get_next_pending_job() -> int | None:
     with SessionFactory() as session:
-        job = session.scalar(select(Job).where(Job.status == Status.PENDING).order_by(Job.created_at).limit(1))
-        return job.id if job else None
+        statement = (select(Job)
+                     .where(Job.status == Status.PENDING)
+                     .order_by(Job.created_at, Job.id)
+                     .limit(1)
+                     .with_for_update(skip_locked=True))
+        job = session.scalar(statement)
+        if job is None:
+            return None
+        job.status = Status.RUNNING
+        session.commit()
+        return job.id
 
 def set_job_status(job_id: int, status: str, error: str | None = None) -> None:
     if status not in Status:

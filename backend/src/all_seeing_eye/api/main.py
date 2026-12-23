@@ -6,9 +6,9 @@ from fastapi.staticfiles import StaticFiles
 from all_seeing_eye.api.inventory import router as inventory_router
 from all_seeing_eye.api.topology import router as topology_router
 from all_seeing_eye.api.analysis import router as analysis_router
-from all_seeing_eye.api.jobqueue import router as jobqueue_router
+from all_seeing_eye.api.jobqueue import lebenszyklus, router as jobqueue_router
 
-app = FastAPI(title="All Seeing Eye API")
+app = FastAPI(title="All Seeing Eye API", lifespan=lebenszyklus)
 
 app.add_middleware(
     CORSMiddleware,

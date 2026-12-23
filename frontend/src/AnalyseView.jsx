@@ -291,10 +291,10 @@ function Abschnitt({ titel, children }) {
 function JobQueueKnopf({ queue, fehler, onStart }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-      {queue.laeuft && <span style={{ fontSize: 12, color: "var(--gedaempft)" }}>{queue.schritt}</span>}
+      {queue.laeuft && <span style={{ fontSize: 12, color: "var(--gedaempft)" }}>Job {queue.job_id}: {queue.schritt}</span>}
       {fehler && <span style={{ fontSize: 12, color: "var(--rot)" }}>{fehler}</span>}
-      <button className="knopf" onClick={onStart} disabled={queue.laeuft}>
-        {queue.laeuft ? `Job ${queue.job_id} läuft …` : "Scan starten"}
+      <button className="knopf" onClick={onStart}>
+        Scan starten
       </button>
     </div>
   );
