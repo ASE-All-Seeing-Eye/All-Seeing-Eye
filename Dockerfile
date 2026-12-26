@@ -8,6 +8,11 @@ RUN npm run build
 
 # Backend + fertiges Frontend
 FROM python:3.13-slim
+# Native Laufzeitbibliotheken und Basisschriften für HTML/CSS-PDF-Berichte.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:0.12.8 /uv /usr/local/bin/uv
 ENV UV_PYTHON_DOWNLOADS=never
 WORKDIR /app

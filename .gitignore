@@ -5,3 +5,4 @@ __pycache__/
 node_modules/
 gns3_output/
 frontend/dist/
+compose.louis.yaml

@@ -2,24 +2,34 @@ import json
 from all_seeing_eye.database import repository
 from ollama import Client
 from collections import Counter
+from datetime import datetime, timezone
 
-MODEL = "gpt-oss:20b"
-OLLAMA_HOST = "http://127.0.0.1:11434"
+from all_seeing_eye.constants import FINISHED, Severity, Status
+from all_seeing_eye.settings import settings
+
+SUCCESS_STATUSES = {"done", Status.OK}
+SEVERITY_ORDER = {severity.value.upper(): index for index, severity in enumerate(Severity)}
 
 
 class ReportGenerator:
     def __init__(self):
         self.client = Client(
-            host=OLLAMA_HOST,
+            host=settings.ollama_host,
             timeout=600.0,
         )
-        self.model = MODEL
+        self.model = settings.ollama_model
 
-    def generate(self, job_id: int) -> int:
+    def generate(self, job_id: int, *, job_status: str | None = None) -> int:
+        if job_status is not None and job_status not in FINISHED:
+            raise ValueError(f"Ungültiger Abschlussstatus für den Bericht: {job_status}")
         if repository.get_report(job_id) is not None:
             raise ValueError(f"Job {job_id} hab schon einen Bericht")
 
         data = self.load_data(job_id)
+        if job_status is not None:
+            # Der Worker kennt den vorgesehenen Abschlussstatus bereits, schließt
+            # den Job aber erst nach der Berichtserstellung endgültig ab.
+            data["job"] = {**data["job"], "status": job_status}
         statistic = self.calculate_statistic(data)
         devices = self.build_device_overview(data)
         findings = self.prepare_findings(data)
@@ -30,14 +40,25 @@ class ReportGenerator:
             summary=summary,
             devices=devices,
             findings=findings,
+            analyses=data["analyses"],
         )
         report_id = self.save(job_id, content)
         return report_id
 
     def load_data(self, job_id: int) -> dict:
         job = repository.get_job(job_id)
+        if job is None:
+            raise ValueError(f"Job {job_id} existiert nicht.")
         collections = repository.get_collections_of_job(job_id)
         analyses = repository.get_analyses_of_job(job_id)
+        collections_by_id = {collection["id"]: collection for collection in collections}
+        analyses = [
+            {
+                **analysis,
+                "device_id": collections_by_id[analysis["collection_id"]]["device_id"],
+            }
+            for analysis in analyses
+        ]
         findings = repository.get_findings_of_job(job_id)
         devices = repository.get_devices_of_job(job_id)
 
@@ -67,28 +88,23 @@ class ReportGenerator:
         report_findings = []
 
         for finding in data["findings"]:
+            severity = str(finding["severity"]).strip().upper()
+            if severity not in SEVERITY_ORDER:
+                raise ValueError(f"Unbekannter Schweregrad: {severity}")
             analysis = analyses_by_id[finding["analysis_id"]]
             collection = collections_by_id[analysis["collection_id"]]
             device = devices_by_id[collection["device_id"]]
 
             report_finding = {
                 **finding,
+                "severity": severity,
                 "device_id": device["id"],
                 "device_name": device["hostname"] or device["management_ip"],
             }
             report_findings.append(report_finding)
 
-        severity_order = {
-            "CRITICAL": 0,
-            "HIGH": 1,
-            "MEDIUM": 2,
-            "LOW": 3,
-        }
-
         report_findings.sort(
-            key=lambda finding: severity_order[
-                finding["severity"].strip().upper()
-            ]
+            key=lambda finding: SEVERITY_ORDER[finding["severity"]]
         )
 
         return report_findings
@@ -106,14 +122,14 @@ class ReportGenerator:
         return {
             "device_count": len({device["id"] for device in devices}),
             "analysed_device_count": len({
-                analysis["device_id"] for analysis in analyses if analysis["status"] == "completed"
+                analysis["device_id"] for analysis in analyses if analysis["status"] in SUCCESS_STATUSES
             }),
             "analysis_count": len(analyses),
-            "completed_analyses": analysis_status["completed"],
+            "completed_analyses": sum(analysis_status[status] for status in SUCCESS_STATUSES),
             "failed_analyses": analysis_status["failed"],
             "finding_count": len(findings),
             "by_severity": {
-                severity: severity_counts[severity] for severity in ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+                severity: severity_counts[severity] for severity in SEVERITY_ORDER
             },
         }
 
@@ -140,10 +156,12 @@ class ReportGenerator:
 
             if not statuses:
                 status = "not analysed"
-            elif statuses == {"completed"}:
+            elif statuses <= SUCCESS_STATUSES:
                 status = "analysed"
-            elif "completed" in statuses:
+            elif statuses & SUCCESS_STATUSES:
                 status = "partly analysed"
+            elif statuses & {Status.PENDING, Status.RUNNING}:
+                status = "analysis pending/running"
             else:
                 status = "analyse failed"
 
@@ -155,6 +173,8 @@ class ReportGenerator:
                 "status": status,
                 "finding_count": finding_counts[device_id],
             })
+
+        return overview
 
     def generate_summary(self, data: dict, statistic: dict) -> str:
         summary_data = {
@@ -191,7 +211,7 @@ class ReportGenerator:
                     ),
                 },
             ],
-            options={"temperatur": 0},
+            options={"temperature": 0},
         )
 
         summary = response.message.content
@@ -201,10 +221,13 @@ class ReportGenerator:
 
         return summary.strip()
 
-    def build_content(self, job, statistic, summary, devices, findings) -> dict:
+    def build_content(self, job, statistic, summary, devices, findings, analyses) -> dict:
         return {
             "job_id": job["id"],
             "target": job["target"],
+            "job_status": job["status"],
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "analyses": analyses,
             "summary": {
                 "text": summary,
                 "statistics": statistic,

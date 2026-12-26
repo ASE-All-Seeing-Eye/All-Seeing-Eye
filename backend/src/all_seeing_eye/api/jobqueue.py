@@ -137,7 +137,10 @@ def verarbeiten(job_id: int) -> tuple[Status, str | None]:
 
     aktiv[job_id] = "Bericht wird erstellt"
     try:
-        ReportGenerator().generate(job_id)
+        ReportGenerator().generate(
+            job_id,
+            job_status=Status.PARTIAL if probleme else Status.OK,
+        )
     except Exception as e:
         logger.exception("Bericht: Job %s fehlgeschlagen", job_id)
         probleme.append(f"Bericht konnte nicht erstellt werden: {e}")

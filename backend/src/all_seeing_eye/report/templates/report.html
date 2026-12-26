@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>ASE Sicherheitsbericht - Job {{ report.job_id }}</title>
+</head>
+<body>
+  <header class="hero">
+    <div class="brand">ALL SEEING <span>EYE</span></div>
+    <h1>Sicherheits<span>bericht.</span></h1>
+    <p class="tagline">Netzwerke verstehen.<br>Risiken sichtbar machen.</p>
+    <img class="logo" src="{{ logo_uri }}" alt="All Seeing Eye">
+    <div class="hero-bottom">ERGEBNISSE &amp; HANDLUNGSEMPFEHLUNGEN</div>
+  </header>
+
+  <table class="metadata">
+    <tbody>
+      <tr><th>Job</th><td>{{ report.job_id }}</td></tr>
+      <tr><th>Ziel</th><td>{{ report.target }}</td></tr>
+      <tr><th>Job-Status</th><td>{{ report.job_status }}</td></tr>
+      <tr><th>Erstellt</th><td>{{ report.created_at | report_date }}</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Zusammenfassung</h2>
+  <div class="summary text">{{ report.summary }}</div>
+
+  <h2 class="statistics-title">Statistik</h2>
+  <table class="statistics">
+    <thead><tr><th>Kennzahl</th><th>Anzahl</th></tr></thead>
+    <tbody>
+      <tr><td>Analysen</td><td>{{ report.statistics.analysis_count }}</td></tr>
+      <tr><td>Geräte mit Analysen</td><td>{{ report.statistics.devices_with_analyses }}</td></tr>
+      <tr><td>Findings gesamt</td><td>{{ report.statistics.finding_count }}</td></tr>
+      {% for severity in severities %}
+      <tr><td><span class="severity {{ severity | lower }}">{{ severity }}</span></td><td>{{ report.statistics.by_severity[severity] }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>Analysestatus</h2>
+  <p class="status-note">Die Ergebnisse sind im Zusammenhang mit dem Status der einzelnen Analysen zu bewerten.</p>
+  {% if report.get('analysis_snapshot_missing') %}
+  <p class="snapshot-note">Dieser ältere Bericht enthält keinen gespeicherten Analysestatus. Aktuelle Daten wurden nicht nachträglich hinzugefügt.</p>
+  {% endif %}
+  <table class="analyses">
+    <thead><tr><th>Analyse</th><th>Gerät</th><th>Methode</th><th>Status</th></tr></thead>
+    <tbody>
+      {% for analysis in report.analyses %}
+      <tr><td>{{ analysis.id }}</td><td>{{ analysis.device_id }}</td><td>{{ analysis.method }}</td><td>{{ analysis.status }}</td></tr>
+      {% if analysis.error_message %}
+      <tr><td colspan="4" class="error text">Analyse {{ analysis.id }}: {{ analysis.error_message }}</td></tr>
+      {% endif %}
+      {% else %}
+      <tr><td colspan="4">{{ 'Kein Analysestatus im Bericht gespeichert.' if report.get('analysis_snapshot_missing') else 'Keine Analysen vorhanden.' }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>Findings und Empfehlungen</h2>
+  {% for finding in report.findings %}
+  <article class="finding{% if finding.long_content %} finding-long{% endif %}">
+    <div class="finding-kicker"><span class="severity {{ finding.severity | lower }}">{{ finding.severity }}</span><span class="finding-id">FINDING-{{ finding.id }}</span></div>
+    <h3>{{ finding.title }}</h3>
+    <p class="finding-meta">Analyse {{ finding.analysis_id }} | Gerät {{ finding.device_id }}<br>Kategorie: {{ finding.category }} | Erkannt durch: {{ finding.detected_by }}</p>
+    <table class="details">
+      <tbody>
+      {% for label, field in [('Beschreibung', 'description'), ('Begründung', 'reason'), ('Empfehlung', 'recommendation'), ('Nachweis', 'evidence')] %}
+        {% if finding[field] %}
+        <tr><th>{{ label }}</th><td><div class="text {{ 'evidence' if field == 'evidence' else '' }}">{{ finding[field] }}</div></td></tr>
+        {% endif %}
+      {% endfor %}
+      </tbody>
+    </table>
+  </article>
+  {% else %}
+  <p class="empty">Keine Findings gespeichert. Dies belegt weder eine vollständige Prüfung noch vollständige Sicherheit.</p>
+  {% endfor %}
+</body>
+</html>

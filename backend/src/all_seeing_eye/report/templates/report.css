@@ -1,0 +1,131 @@
+
+@font-face {
+  font-family: "ASE Display";
+  src: url("assets/fonts/Oxanium-Variable.ttf") format("truetype");
+  font-weight: 200 800;
+}
+@font-face {
+  font-family: "ASE Tomorrow";
+  src: url("assets/fonts/Tomorrow-Bold.ttf") format("truetype");
+  font-weight: 700;
+}
+@page {
+  size: A4;
+  margin: 10.5mm 14mm 15mm;
+  @bottom-left {
+    content: "ALL SEEING EYE  /  allseeingeye.dev";
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 7pt;
+    color: #536773;
+  }
+  @bottom-right {
+    content: "Seite " counter(page) " / " counter(pages);
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 7pt;
+    color: #152630;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: "DejaVu Sans", sans-serif;
+  font-size: 9pt;
+  line-height: 1.25;
+  color: #152630;
+  overflow-wrap: anywhere;
+}
+.hero {
+  position: relative;
+  height: 48.5mm;
+  padding: 4mm 6.5mm 0;
+  border-top: 1mm solid #45dcff;
+  background-color: #05090d;
+  background-image:
+    linear-gradient(rgba(151,216,230,.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(151,216,230,.055) 1px, transparent 1px);
+  background-size: 9mm 9mm;
+  color: #eefcff;
+  break-inside: avoid;
+}
+.brand {
+  font-family: "ASE Display", sans-serif;
+  font-size: 9pt;
+  font-weight: 700;
+  margin-bottom: 2mm;
+}
+.brand span, h1 span { color: #45dcff; }
+h1 {
+  font-family: "ASE Tomorrow", sans-serif;
+  font-size: 25pt;
+  line-height: 1.05;
+  letter-spacing: -.5pt;
+  margin: 0 0 2mm;
+}
+h1 span { display: block; }
+.tagline { font-size: 8.5pt; font-weight: bold; margin: 0; line-height: 1.25; }
+.logo { position: absolute; width: 32mm; height: auto; right: 6.5mm; top: 6mm; }
+.hero-bottom {
+  position: absolute;
+  left: 6.5mm;
+  right: 6mm;
+  bottom: 1mm;
+  border-top: 1px solid #35515d;
+  padding-top: 1mm;
+  font-family: "DejaVu Sans Mono", monospace;
+  font-size: 6pt;
+  color: #8ba0a8;
+}
+h2 {
+  font-family: "ASE Display", sans-serif;
+  font-size: 13pt;
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 3mm 0 1.5mm;
+}
+h2.statistics-title { margin-top: 7mm; }
+h2, h3, .finding-kicker { break-after: avoid; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+thead { display: table-header-group; }
+th, td { padding: .3mm 2.2mm; text-align: left; vertical-align: top; border-bottom: 1px solid #dce7ec; }
+thead th {
+  font-family: "DejaVu Sans Mono", monospace;
+  font-size: 7pt;
+  font-weight: normal;
+  background: #091118;
+  color: #eefcff;
+}
+.metadata { margin-top: 1.5mm; font-size: 8pt; }
+.metadata th { width: 26%; background: #eef4f7; color: #304958; font-weight: normal; }
+.metadata th, .metadata td { font-family: "DejaVu Sans Mono", monospace; }
+.summary { background: #eff9fc; border-left: .7mm solid #45dcff; padding: 2mm 3mm; }
+.text { white-space: pre-wrap; overflow-wrap: anywhere; orphans: 2; widows: 2; }
+.statistics th:last-child, .statistics td:last-child { width: 22%; text-align: right; }
+.statistics td:last-child { font-family: "DejaVu Sans Mono", monospace; font-size: 8pt; }
+.statistics tbody tr:nth-child(even) { background: #f4f8fa; }
+.metadata tr, .statistics tr, .analyses tr { break-inside: avoid; }
+.status-note { color: #536773; font-size: 8pt; margin: 0 0 1mm; }
+.analyses th, .analyses td { padding-top: .3mm; padding-bottom: .3mm; }
+.error { color: #9b2636; }
+.finding {
+  border: 1px solid #d9e5eb;
+  border-top: .8mm solid #45dcff;
+  padding: 1.4mm 3mm;
+  margin-top: 1.6mm;
+  break-inside: avoid;
+}
+.finding-long { break-inside: auto; }
+.finding-kicker { font-size: 7pt; line-height: 1.2; margin-bottom: 1mm; }
+.finding-id { font-family: "DejaVu Sans Mono", monospace; font-size: 7pt; color: #536773; margin-left: 4mm; }
+.severity { font-family: "DejaVu Sans Mono", monospace; font-size: 8pt; font-weight: bold; padding: 0 1.5mm; }
+.critical { background: #f9dce2; color: #8e1631; }
+.high { background: #fce5d9; color: #963910; }
+.medium { background: #fff1c7; color: #755700; }
+.low { background: #dff6fc; color: #11697f; }
+.info { background: #e8edf1; color: #435662; }
+.snapshot-note { font-size: 8pt; color: #755700; background: #fff7dd; padding: 2mm; margin: 0 0 2mm; }
+h3 { font-family: "ASE Display", sans-serif; font-size: 12.5pt; font-weight: 700; line-height: 1.15; margin: 0 0 .7mm; }
+.finding-meta { color: #536773; font-size: 8pt; line-height: 1.15; margin: 0 0 1mm; }
+.details th, .details td { padding: 0; border: 0; line-height: 1.25; }
+.details th { width: 24mm; font-size: 8.1pt; padding-right: .4mm; white-space: nowrap; }
+.evidence { font-family: "DejaVu Sans Mono", monospace; font-size: 7.5pt; background: #091118; color: #d7f4fc; padding: .6mm 2mm; }
+.empty { margin: 2mm 0; }

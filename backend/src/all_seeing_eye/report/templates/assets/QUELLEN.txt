@@ -1,0 +1,15 @@
+Logo:
+Vom Nutzer am 30.10.2026 als PNG bereitgestellt, unverändert übernommen.
+
+Designreferenz:
+https://allseeingeye.dev/
+Hintergrund #05090d, Akzent #45dcff, Text #eefcff, Sekundärtext #8ba0a8.
+
+Schriften, lokal von der Website übernommen:
+https://allseeingeye.dev/assets/fonts/Oxanium-Variable.ttf
+https://allseeingeye.dev/assets/fonts/Tomorrow-Bold.ttf
+
+Copyright 2019 The Oxanium Project Authors (https://github.com/sevmeyer/oxanium)
+Copyright 2019 The Tomorrow Project Authors (https://github.com/MonicaRizzolli/Tomorrow)
+Beide Schriften stehen unter der SIL Open Font License 1.1.
+Lizenztexte: fonts/OFL-Oxanium.txt und fonts/OFL-Tomorrow.txt.
