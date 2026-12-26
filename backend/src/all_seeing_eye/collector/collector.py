@@ -1,4 +1,3 @@
-
 import logging
 import re
 import time
@@ -16,30 +15,28 @@ logger = logging.getLogger(__name__)
 audit_logger = logging.getLogger("collector.audit")
 
 
-
 class SSHAuthenticationError(Exception):
-    """Benutzername oder Passwort falsch."""
+    pass
 
 
 class SSHUnreachableError(Exception):
-    """Gerät nicht erreichbar (Timeout)."""
+    pass
 
 
 class SSHConnectionClosedError(Exception):
-    """Gerät nimmt die Verbindung an, schließt sie aber sofort wieder (z. B. SSH auf den vty-Leitungen nicht erlaubt)."""
+    pass
 
 
 @dataclass
 class ConnectionSettings:
     retries: int = 2
     retry_delay: float = 3.0
-    timeout: int = 30           # FortiGate-VM braucht bei ausgelasteter UCS oft länger als 15 s
+    timeout: int = 30
     strict_host_key: bool = False
     allow_telnet: bool = False
 
 
 def open_connection(device: SSHTarget, settings: ConnectionSettings | None = None):
-    """Öffnet eine SSH-Verbindung (Telnet nur mit allow_telnet=True) und gibt das Netmiko-Objekt zurück."""
     settings = settings or ConnectionSettings()
 
     params = {k: v for k, v in asdict(device).items() if v is not None}
@@ -65,7 +62,6 @@ def open_connection(device: SSHTarget, settings: ConnectionSettings | None = Non
             raise SSHAuthenticationError(f"{device.host}: Authentifizierung fehlgeschlagen") from e
         except NetmikoTimeoutException as e:
             last_error = e
-            # "Error reading SSH protocol banner": TCP steht, das Gerät schließt sofort wieder
             closed_by_device = "banner" in str(e).lower()
             logger.warning("%s: Timeout (Versuch %d)", device.host, attempt)
             if attempt <= settings.retries:
@@ -74,7 +70,6 @@ def open_connection(device: SSHTarget, settings: ConnectionSettings | None = Non
     if closed_by_device:
         raise SSHConnectionClosedError(f"{device.host}: Gerät hat die SSH-Verbindung sofort geschlossen") from last_error
     raise SSHUnreachableError(f"{device.host}: Gerät nicht erreichbar") from last_error
-
 
 
 ALLOWED_COMMANDS = (
@@ -97,6 +92,8 @@ ALLOWED_COMMANDS = (
     "show ip access-lists",
     "show access-lists",
     "show interfaces",
+    "show interface",
+
     "show vlan",
     "show mac address-table",
     "show spanning-tree",
@@ -110,6 +107,16 @@ DEFAULT_COMMANDS = (
     "show version",
     "show interfaces",
     "show interfaces switchport",
+    "show cdp neighbors detail",
+    "show lldp neighbors detail",
+    "show running-config",
+)
+
+NXOS_DEFAULT_COMMANDS = (
+    "show version",
+    "show interface status",
+    "show ip interface brief vrf all",
+    "show interface mac-address",
     "show cdp neighbors detail",
     "show lldp neighbors detail",
     "show running-config",
@@ -129,13 +136,24 @@ FORTINET_DEFAULT_COMMANDS = (
 
 DEFAULT_COMMANDS_BY_VENDOR = {
     "cisco": DEFAULT_COMMANDS,
+    "nxos": NXOS_DEFAULT_COMMANDS,
     "fortinet": FORTINET_DEFAULT_COMMANDS,
 }
 
+SLOW_COMMANDS = ("show full-configuration", "show running-config")
+SLOW_READ_TIMEOUT = 300
+
+REJECTED = re.compile(r"^\s*% ?(Invalid|Incomplete|Ambiguous)|^Command fail|command parse error|^Unknown action",
+                      re.MULTILINE | re.IGNORECASE)
+
+OPTIONAL_COMMANDS = ("show cdp neighbors detail", "show lldp neighbors detail", "diagnose lldprx neighbor details")
+NOT_ENABLED = re.compile(r"\A\s*(\^\s*)?%\s*(Invalid|\w+ is not enabled)", re.IGNORECASE)
 
 def vendor_of(device_type: str) -> str:
-    """Leitet aus dem Netmiko-Gerätetyp den Hersteller ab ('cisco' oder 'fortinet')."""
-    return "fortinet" if device_type.lower().startswith(("fortinet", "fortios")) else "cisco"
+    device_type = device_type.lower()
+    if device_type.startswith(("fortinet", "fortios")):
+        return "fortinet"
+    return "nxos" if device_type.startswith("cisco_nxos") else "cisco"
 
 
 CONSOLE_PROMPT = r"\S+#\s*$"
@@ -166,7 +184,6 @@ class ConfigCollector:
 
     @staticmethod
     def is_allowed(command: str, vendor: str = "cisco") -> bool:
-        """Prüft, ob ein Befehl in der Whitelist steht und keine Tricks enthält."""
         if any(c in command for c in ("\n", "\r", ";")):
             return False
         if vendor == "fortinet":
@@ -187,8 +204,6 @@ class ConfigCollector:
 
     def collect_device(self, device: SSHTarget,
                        commands: tuple[str, ...] | list[str] | dict | None = None) -> CollectionResult:
-        """commands: None = Standardbefehle des Herstellers, Liste = für dieses Gerät,
-        Dictionary = Befehle je Hersteller, z. B. {"cisco": [...], "fortinet": [...]}."""
         start = time.monotonic()
         label = f"{device.host}:{device.port}"
         vendor = vendor_of(device.device_type)
@@ -225,15 +240,30 @@ class ConfigCollector:
                         kwargs["expect_string"] = CONSOLE_PROMPT
                     for cmd in allowed:
                         try:
-                            output = conn.send_command(cmd, **kwargs)
-                            result.outputs[cmd] = RawConfig(host=device.host, config=output)
-                            self._audit(label, cmd, "OK")
+                            read_timeout = SLOW_READ_TIMEOUT if cmd in SLOW_COMMANDS else self.read_timeout
+                            output = conn.send_command(cmd, **{**kwargs, "read_timeout": read_timeout})
+                            rejected = REJECTED.search(output or "")
+                            if cmd in OPTIONAL_COMMANDS and NOT_ENABLED.search(output or ""):
+                                result.outputs[cmd] = RawConfig(host=device.host)
+                                self._audit(label, cmd, "NOT_ENABLED")
+                            elif rejected:
+                                line = output[rejected.start():].strip().splitlines()[0]
+                                result.outputs[cmd] = RawConfig(host=device.host, config=output,
+                                                                error=f"Vom Gerät abgelehnt: {line}")
+                                self._audit(label, cmd, "REJECTED")
+                            else:
+                                result.outputs[cmd] = RawConfig(host=device.host, config=output)
+                                self._audit(label, cmd, "OK")
                         except Exception as e:
                             msg = str(e).strip()
                             result.outputs[cmd] = RawConfig(
                                 host=device.host,
                                 error=msg.splitlines()[0] if msg else type(e).__name__)
                             self._audit(label, cmd, "ERROR")
+                            try:
+                                conn.read_until_prompt(read_timeout=SLOW_READ_TIMEOUT)
+                            except Exception:
+                                conn.clear_buffer()
             except SSHAuthenticationError:
                 result.error = "Authentifizierung fehlgeschlagen"
                 self._audit(label, "-", "AUTH_FAILED")
@@ -254,7 +284,6 @@ class ConfigCollector:
 
     @staticmethod
     def _set_hostname(result: CollectionResult, vendor: str = "cisco") -> None:
-        """Liest den Hostnamen aus der Config (oder Statusausgabe) und korrigiert den Prompt."""
         if vendor == "fortinet":
             patterns = (("get system status", r"^Hostname\s*:\s*(\S+)"),
                         ("show full-configuration", r'^\s*set hostname "?([^"\s]+)"?'))
@@ -274,7 +303,6 @@ class ConfigCollector:
 
     def collect_many(self, devices: list[SSHTarget],
                      commands: tuple[str, ...] | list[str] | dict | None = None) -> list[CollectionResult]:
-        """Mehrere Geräte parallel abfragen."""
         results = []
         with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
             futures = [pool.submit(self.collect_device, d, commands) for d in devices]

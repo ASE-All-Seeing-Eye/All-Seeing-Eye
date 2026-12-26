@@ -4,7 +4,7 @@ import shlex
 
 from all_seeing_eye.parser.models import ParsedDevice, ParsedInterface, ParsedNeighbor
 from all_seeing_eye.parser.base import Parser
-from all_seeing_eye.parser.normalize import normalize_hostname, to_prefix
+from all_seeing_eye.parser.normalize import normalize_hostname, to_prefix, normalize_status
 from all_seeing_eye.constants import OSType
 
 TEMPLATES = Path(__file__).parent / "templates"
@@ -89,7 +89,7 @@ class FortiParser(Parser):
                 continue
             for interface in interfaces:
                 if interface.name == entry["name"] and interface.status is None:
-                    interface.status = entry.get("status")
+                    interface.status = normalize_status(entry.get("status"))
         return interfaces, errors
 
     def parse_neighbors(self, commands: dict[str, str]) -> tuple[list[ParsedNeighbor], list[str]]:

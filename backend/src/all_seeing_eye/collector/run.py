@@ -1,9 +1,3 @@
-"""Liest alle Geräte aus der Datenbank aus und speichert die Ausgaben als Job mit einer
-Collection pro Gerät (Command pro Befehl, Konfiguration zusätzlich als Configuration).
-
-Start (im Ordner backend):
-    uv run python -m all_seeing_eye.collector.run_gns3
-"""
 import logging
 import re
 from pathlib import Path
@@ -18,26 +12,30 @@ from all_seeing_eye.collector.collector import ConfigCollector, ConnectionSettin
 from all_seeing_eye.collector.models import Credentials
 from all_seeing_eye.collector.repository import CollectionRepository, to_target, vendor_key
 
-# ---- An deine Konfiguration anpassen ----
-# Die SSH-Zugangsdaten stehen in backend/.env (CISCO_SSH_USERNAME, CISCO_SSH_PASSWORD, ...)
 
-# Nur nötig, solange der Scanner die Geräte noch nicht in die DB schreibt
 LAB_DEVICES = [
-    ("R1", "cisco", "10.40.1.194"),
-    ("R2", "cisco", "10.40.1.195"),
-    ("R3", "cisco", "10.40.1.196"),
-    ("R4", "cisco", "10.40.1.197"),
-    ("FortiGate-1", "fortinet", "10.40.1.199"),
+    ("FortiGate-1", "fortinet", "10.50.20.1"),
+    ("Nexus-01", "cisco", "10.50.10.11"),
+    ("Nexus-02", "cisco", "10.50.10.12"),
+    ("CAT-01", "cisco", "10.50.10.21"),
+    ("CAT-02", "cisco", "10.50.10.22"),
 ]
 
-OUTPUT_DIR = Path("gns3_output")   # zusätzlich als .txt, zum Nachschauen
+OUTPUT_DIR = Path("gns3_output")
 
-# Diese Befehle werden je Hersteller ausgeführt (nur Befehle aus der Whitelist
-# im Collector sind erlaubt), nicht benötigte Zeilen einfach auskommentieren.
 CISCO_COMMANDS = [
     "show version",
     "show interfaces",
     "show interfaces switchport",
+    "show cdp neighbors detail",
+    "show lldp neighbors detail",
+    "show running-config",
+]
+NXOS_COMMANDS = [
+    "show version",
+    "show interface status",
+    "show ip interface brief vrf all",
+    "show interface mac-address",
     "show cdp neighbors detail",
     "show lldp neighbors detail",
     "show running-config",
@@ -48,14 +46,12 @@ FORTINET_COMMANDS = [
     "show system interface",
     "diagnose lldprx neighbor details",
     "get system interface physical",
-    "show full-configuration",           # komplette Konfiguration inkl. Standardwerte
+    "show full-configuration",
 ]
-COMMANDS = {"cisco": CISCO_COMMANDS, "fortinet": FORTINET_COMMANDS}
-# -----------------------------------------
+COMMANDS = {"cisco": CISCO_COMMANDS, "nxos": NXOS_COMMANDS, "fortinet": FORTINET_COMMANDS}
 
 
 def load_credentials() -> dict[str, Credentials]:
-    """SSH-Zugangsdaten je Hersteller aus der .env, bricht mit klarer Meldung ab, wenn etwas fehlt."""
     missing = [name for name in ("cisco_ssh_username", "cisco_ssh_password",
                                  "fortinet_ssh_username", "fortinet_ssh_password")
                if not getattr(settings, name)]
@@ -83,12 +79,12 @@ def main() -> None:
     with SessionFactory() as session:
         seed_lab_devices(session)
         repo = CollectionRepository(session)
-        devices = {str(d.management_ip): d for d in repo.devices()}
+        lab_ips = {ip for _, _, ip in LAB_DEVICES}
+        devices = {str(d.management_ip): d for d in repo.devices() if str(d.management_ip) in lab_ips}
         job = repo.create_job(target="GNS3-Lab")
 
         targets = [to_target(d, credentials[vendor_key(d.vendor)]) for d in devices.values()]
-        # nacheinander: alle Geräte laufen auf derselben GNS3-VM und bremsen sich parallel gegenseitig aus
-        collector = ConfigCollector(max_workers=1, settings=ConnectionSettings(retries=1, retry_delay=2))
+        collector = ConfigCollector(max_workers=5, settings=ConnectionSettings(retries=1, retry_delay=2))
         results = collector.collect_many(targets, COMMANDS)
 
         print()
@@ -104,7 +100,7 @@ def main() -> None:
                     device_dir = OUTPUT_DIR / name
                     device_dir.mkdir(parents=True, exist_ok=True)
                     (device_dir / f"{safe_cmd}.txt").write_text(raw.config, encoding="utf-8")
-                elif raw.error:
+                if raw.error:
                     print(f"   {cmd}: {raw.error}")
             collections.append(repo.save_result(job, device, result))
 

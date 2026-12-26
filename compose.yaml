@@ -10,6 +10,11 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       OLLAMA_HOST: http://ollama:11434
+      CISCO_SSH_USERNAME: ${CISCO_SSH_USERNAME}
+      CISCO_SSH_PASSWORD: ${CISCO_SSH_PASSWORD}
+      CISCO_SSH_SECRET: ${CISCO_SSH_SECRET:-}
+      FORTINET_SSH_USERNAME: ${FORTINET_SSH_USERNAME}
+      FORTINET_SSH_PASSWORD: ${FORTINET_SSH_PASSWORD}
     depends_on:
       db:
         condition: service_healthy
