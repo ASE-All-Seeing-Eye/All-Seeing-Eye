@@ -140,7 +140,7 @@ DEFAULT_COMMANDS_BY_VENDOR = {
     "fortinet": FORTINET_DEFAULT_COMMANDS,
 }
 
-SLOW_COMMANDS = ("show full-configuration", "show running-config")
+SLOW_COMMANDS = ("show full-configuration", "show running-config", "show interface", "show interface switchport")
 SLOW_READ_TIMEOUT = 300
 
 REJECTED = re.compile(r"^\s*% ?(Invalid|Incomplete|Ambiguous)|^Command fail|command parse error|^Unknown action",
@@ -288,6 +288,10 @@ class ConfigCollector:
             patterns = (("get system status", r"^Hostname\s*:\s*(\S+)"),
                         ("show full-configuration", r'^\s*set hostname "?([^"\s]+)"?'))
             suffix = " #"
+        elif vendor == "nxos":
+            patterns = (("show running-config", r"^hostname\s+(\S+)"),
+                        ("show version", r"^\s*Device name:\s*(\S+)"))
+            suffix = "#"
         else:
             patterns = (("show running-config", r"^hostname\s+(\S+)"),
                         ("show version", r"^(\S+)\s+uptime is"))
